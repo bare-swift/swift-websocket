@@ -71,23 +71,40 @@ public struct WebSocket: Sendable {
 
     private var codec: FrameCodec
     private var incomplete: IncompleteMessage?
+    /// permessage-deflate, if negotiated.
+    private var deflate: DeflateState?
+    /// A compressed message whose frames have not all arrived: its type and payload so far.
+    private var compressed: (type: MessageType, payload: [UInt8])?
     private var additionalSend: Frame?
     private var output: [UInt8] = []
     private var outputStart = 0
 
     /// A connection whose handshake is done.
-    public init(role: Role, config: WebSocketConfig = WebSocketConfig()) {
+    ///
+    /// Pass `deflate`, from ``ServerHandshake/response(for:compression:)`` or
+    /// ``PerMessageDeflate/negotiateClient(_:config:)``, if the handshake agreed on
+    /// permessage-deflate: text and binary messages are then sent compressed, and
+    /// compressed messages (RSV1) are accepted.
+    public init(role: Role, config: WebSocketConfig = WebSocketConfig(), deflate: NegotiatedDeflate? = nil) {
         self.role = role
         self.config = config
         codec = FrameCodec()
+        self.deflate = deflate.map { DeflateState($0, role: role, maxMessageSize: config.maxMessageSize) }
     }
 
     /// A connection that starts with bytes already read past the handshake.
-    public init(partiallyRead part: some Sequence<UInt8>, role: Role, config: WebSocketConfig = WebSocketConfig()) {
+    public init(
+        partiallyRead part: some Sequence<UInt8>, role: Role, config: WebSocketConfig = WebSocketConfig(),
+        deflate: NegotiatedDeflate? = nil
+    ) {
         self.role = role
         self.config = config
         codec = FrameCodec(partiallyRead: part)
+        self.deflate = deflate.map { DeflateState($0, role: role, maxMessageSize: config.maxMessageSize) }
     }
+
+    /// The permessage-deflate parameters in force, if any.
+    public var negotiatedDeflate: NegotiatedDeflate? { deflate?.parameters }
 
     /// Whether messages can still be read.
     public var canRead: Bool { state.canRead }
@@ -142,8 +159,8 @@ public struct WebSocket: Sendable {
         guard state.isActive else { throw .sendAfterClosing }
         let frame: Frame
         switch message {
-        case .text(let s): frame = .message(Array(s.utf8), opcode: .data(.text), isFinal: true)
-        case .binary(let d): frame = .message(d, opcode: .data(.binary), isFinal: true)
+        case .text(let s): frame = compressing(Array(s.utf8), .text)
+        case .binary(let d): frame = compressing(d, .binary)
         case .ping(let d): frame = .ping(d)
         case .pong(let d):
             setAdditional(.pong(d))
@@ -187,6 +204,24 @@ public struct WebSocket: Sendable {
 
     // MARK: Internals
 
+    /// A data frame for `payload`, compressed with RSV1 set if permessage-deflate is on. An
+    /// empty payload is sent as it is, as the crate does.
+    private mutating func compressing(_ payload: [UInt8], _ type: DataOpCode) -> Frame {
+        guard deflate != nil, !payload.isEmpty else { return .message(payload, opcode: .data(type), isFinal: true) }
+        var frame = Frame.message(deflate!.compress(payload), opcode: .data(type), isFinal: true)
+        frame.header.rsv1 = true
+        return frame
+    }
+
+    /// The message from a whole compressed payload.
+    private mutating func inflate(_ payload: [UInt8], _ type: MessageType) throws(WebSocketError) -> Message {
+        let data = try deflate!.decompress(payload, maxSize: config.maxMessageSize)
+        switch type {
+        case .text: return .text(try UTF8Check.string(data[...]))
+        case .binary: return .binary(data)
+        }
+    }
+
     /// The crate's `_write`: buffers `frame` and any queued pong or close, then ends the
     /// connection if a server has finished the close handshake.
     private mutating func writeQueued(_ frame: Frame?) throws(WebSocketError) {
@@ -229,7 +264,14 @@ public struct WebSocket: Sendable {
         guard state.canRead else { throw .receivedAfterClosing }
         // MUST be 0 unless an extension is negotiated that defines meanings for non-zero values.
         let h = frame.header
-        if h.rsv1 || h.rsv2 || h.rsv3 { throw .nonZeroReservedBits }
+        if h.rsv2 || h.rsv3 { throw .nonZeroReservedBits }
+        if h.rsv1 {
+            // permessage-deflate sets RSV1 on the first frame of a compressed message, and
+            // never on a control or continuation frame (RFC 7692 § 6.1).
+            guard deflate != nil, case .data(let data) = h.opcode, data != .continue else {
+                throw .nonZeroReservedBits
+            }
+        }
         // A client MUST close a connection if it detects a masked frame. (RFC 6455)
         if role == .client && frame.isMasked { throw .maskedFrameFromServer }
 
@@ -254,6 +296,35 @@ public struct WebSocket: Sendable {
 
         case .data(let data):
             let fin = h.isFinal
+            // A compressed message is gathered whole, then decompressed (the crate's
+            // `DeflateDecoder::decode` runs on the final frame).
+            if data == .continue, let (type, payload) = compressed {
+                try checkMaxSize(payload.count + frame.payload.count, config.maxMessageSize)
+                compressed = nil
+                let gathered = payload + frame.payload
+                guard fin else {
+                    compressed = (type, gathered)
+                    return .some(nil)
+                }
+                return .some(try inflate(gathered, type))
+            }
+            if h.rsv1 {
+                guard incomplete == nil && compressed == nil else { throw .expectedFragment(data) }
+                let type: MessageType
+                switch data {
+                case .text: type = .text
+                case .binary: type = .binary
+                case .continue: throw .unexpectedContinueFrame  // unreachable: checked above
+                case .reserved(let i): throw .unknownDataFrameType(i)
+                }
+                try checkMaxSize(frame.payload.count, config.maxMessageSize)
+                guard fin else {
+                    compressed = (type, frame.payload)
+                    return .some(nil)
+                }
+                return .some(try inflate(frame.payload, type))
+            }
+            if compressed != nil { throw .expectedFragment(data) }
             var started: (payload: [UInt8], type: MessageType)?
             switch (data, incomplete != nil) {
             case (.continue, false): throw .unexpectedContinueFrame

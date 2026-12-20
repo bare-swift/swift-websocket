@@ -51,7 +51,22 @@ When `read()` or `send(_:)` throws `WebSocketError.connectionClosed`, the close 
 
 `WebSocketConfig` keeps tungstenite's defaults: frames up to 16 MiB, messages up to 64 MiB, and unmasked client frames rejected. Text is validated as UTF-8 fragment by fragment.
 
-Not supported in 0.1: permessage-deflate, TLS, and a connector that opens sockets (RFC-0051 D6).
+## Compression
+
+permessage-deflate (RFC 7692) is ported from `ratchet_deflate` 1.2.1 and is off unless both ends agree:
+
+```swift
+// Server
+let (response, deflate) = try ServerHandshake.response(for: request, compression: DeflateConfig())
+var ws = WebSocket(role: .server, deflate: deflate)   // nil if the client did not offer it
+
+// Client: add DeflateConfig().offer as Sec-WebSocket-Extensions to the request, then
+let deflate = try PerMessageDeflate.negotiateClient(response.headers, config: DeflateConfig())
+```
+
+`maxMessageSize` limits the decompressed size, checked while decompressing. Compression can leak secrets when they share a message with text an attacker controls (CRIME/BREACH, RFC 7692 § 9). Do not turn it on for such messages.
+
+Not supported: TLS and a connector that opens sockets (RFC-0051 D6).
 
 ## License
 

@@ -92,6 +92,10 @@ public enum WebSocketError: Error, Sendable, Equatable, CustomStringConvertible 
     case resetWithoutClosingHandshake
     /// An opcode in the reserved range.
     case invalidOpcode(UInt8)
+    /// A compressed message could not be decompressed (permessage-deflate).
+    case compression(String)
+    /// The permessage-deflate offer or answer is malformed.
+    case extensionNegotiation(String)
     /// A close frame with a one-byte payload.
     case invalidCloseSequence
 
@@ -132,6 +136,8 @@ public enum WebSocketError: Error, Sendable, Equatable, CustomStringConvertible 
         case .httparse(let s): "WebSocket protocol error: httparse error: \(s)"
         case .sendAfterClosing: "WebSocket protocol error: Sending after closing is not allowed"
         case .receivedAfterClosing: "WebSocket protocol error: Remote sent after having closed"
+        case .compression(let s): "Error when inflating: `\(s)`"
+        case .extensionNegotiation(let s): "Failed to negotiate: `\(s)`"
         case .nonZeroReservedBits: "WebSocket protocol error: Reserved bits are non-zero"
         case .unmaskedFrameFromClient: "WebSocket protocol error: Received an unmasked frame from client"
         case .maskedFrameFromServer: "WebSocket protocol error: Received a masked frame from server"

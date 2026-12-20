@@ -64,8 +64,26 @@ public enum ServerHandshake {
         return (consumed, head)
     }
 
+    /// Validates a handshake request and returns the 101 response with permessage-deflate,
+    /// if the client offered it and `compression` can accept an offer. Pass the
+    /// negotiated parameters to ``WebSocket/init(partiallyRead:role:config:deflate:)``.
+    public static func response(
+        for request: RequestHead, compression: DeflateConfig
+    ) throws(WebSocketError) -> (response: ResponseHead, deflate: NegotiatedDeflate?) {
+        var response = try response(for: request)
+        guard let (negotiated, value) = try PerMessageDeflate.negotiateServer(request.headers, config: compression) else {
+            return (response, nil)
+        }
+        do {
+            _ = response.headers.append(try HeaderValue(value), for: .secWebsocketExtensions)
+        } catch {
+            throw .httpFormat(error.description)
+        }
+        return (response, negotiated)
+    }
+
     /// Validates a handshake request and returns the 101 response. The crate's
-    /// `create_response`.
+    /// `create_response`. No extension is accepted.
     public static func response(for request: RequestHead) throws(WebSocketError) -> ResponseHead {
         guard request.method == .get else { throw .wrongHTTPMethod }
         guard request.version >= .http11 else { throw .wrongHTTPVersion }
@@ -356,7 +374,7 @@ public func clientRequest(_ uri: URI) throws(WebSocketError) -> RequestHead {
     return RequestHead(method: .get, uri: uri, version: .http11, headers: headers)
 }
 
-extension String {
+extension StringProtocol {
     func trimmingASCIIWhitespace() -> String {
         let bytes = Array(utf8)
         var start = 0

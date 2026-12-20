@@ -45,3 +45,29 @@ All ported in `ConnectionTests.swift`, over an in-memory client/server pair join
 - A disallowed close code (1005) is answered with 1002 "Protocol violation".
 - End of stream without a close handshake; client frames are masked; every length encoding round-trips.
 - Handshake rules: junk after the request, a wrong accept key, a non-101 response, subprotocol negotiation, scheme/method/version checks, and the exact 101 bytes for the RFC 6455 example.
+
+## Source: `ratchet_deflate` 1.2.1 (permessage-deflate, RFC-0052)
+
+### Tests in `src/tests.rs` (17)
+
+All 17 are ported, in `DeflateTests.swift` (`RatchetDeflateTests`), with the same inputs and expected values. Upstream checks the error's text for two of them. Here those are `WebSocketError.extensionNegotiation` with the same message.
+
+Differences from the crate:
+- **The server echoes `server_max_window_bits`.** The crate accepts an offer with `server_max_window_bits=N` but leaves it out of its answer. RFC 7692 § 7.1.2.1 says the server accepts the parameter by including it, so the port includes it. No upstream test covers it; `serverEchoesAcceptedServerMaxWindowBits` does.
+- **Window bits 8 are honoured.** The crate raises 8 to 9 for zlib, which cannot compress with a 256-byte window. swift-deflate can, so it uses 256 bytes as agreed.
+- **The encoder never uses context takeover.** swift-deflate's encoder does not match across messages, so `compressReset` needs no action. RFC 7692 allows this for either setting.
+- **`ratchet_ext`'s extension traits** (`ExtensionProvider`, split and reunite) are not ported. The negotiation functions and the connection take `DeflateConfig` and `NegotiatedDeflate` directly.
+- **`WebSocketConfig.compression`** from RFC-0052 D2 is not added: the negotiated value goes to `WebSocket(role:config:deflate:)`, so a config field would be a second place to say the same thing.
+
+Added (13, `DeflateAddedTests`):
+- a compressed round trip both ways, with RSV1 on the wire;
+- 50 messages with context takeover;
+- an empty message sent uncompressed;
+- zlib vectors with context takeover, which fail to decode after a reset;
+- a fragmented compressed message with a ping between its fragments;
+- RSV1 on a control frame, on a continuation frame, and without negotiation;
+- the decompressed size limit, at the limit and over it;
+- invalid UTF-8 inside compressed text;
+- the `server_max_window_bits` echo;
+- an 8-bit window;
+- no offer means no extension.

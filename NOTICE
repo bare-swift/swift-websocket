@@ -7,8 +7,10 @@ exceptions. See LICENSE for details.
 This product includes software derived from the following Rust source:
 
   tungstenite — https://crates.io/crates/tungstenite  (MIT OR Apache-2.0)
+  ratchet_deflate — https://crates.io/crates/ratchet_deflate  (Apache-2.0),
+    Copyright 2015-2021 Swim Inc.
 
 See that project for the original source and license. The Swift translation
 is independent; no Rust source is included. The test suite ports the unit
 tests in tungstenite 0.30.0 (src/) and the tests in its repository's tests/
-directory at tag v0.30.0.
+directory at tag v0.30.0, and the tests in ratchet_deflate 1.2.1 (src/tests.rs).
