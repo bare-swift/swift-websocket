@@ -70,6 +70,13 @@ Not supported: permessage-deflate, TLS, and opening sockets.
 - ``clientRequest(_:)-(String)``
 - ``deriveAcceptKey(_:)``
 
+### Compression
+
+- ``DeflateConfig``
+- ``NegotiatedDeflate``
+- ``PerMessageDeflate``
+- ``ServerHandshake/response(for:compression:)``
+
 ### Frames
 
 - ``Frame``

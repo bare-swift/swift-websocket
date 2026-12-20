@@ -16,6 +16,8 @@ let package = Package(
         .package(url: "https://github.com/bare-swift/swift-http.git", from: "0.1.0"),
         .package(url: "https://github.com/bare-swift/swift-http1.git", from: "0.1.0"),
         .package(url: "https://github.com/bare-swift/swift-httparse.git", from: "0.1.0"),
+        .package(url: "https://github.com/bare-swift/swift-deflate.git", from: "0.7.0"),
+        .package(url: "https://github.com/bare-swift/swift-bytes.git", from: "1.0.0"),
         .package(url: "https://github.com/swiftlang/swift-docc-plugin.git", from: "1.4.0")
     ],
     targets: [
@@ -26,14 +28,18 @@ let package = Package(
                 .product(name: "Base64", package: "swift-base64"),
                 .product(name: "HTTP", package: "swift-http"),
                 .product(name: "HTTP1", package: "swift-http1"),
-                .product(name: "HTTPParse", package: "swift-httparse")
+                .product(name: "HTTPParse", package: "swift-httparse"),
+                .product(name: "Deflate", package: "swift-deflate"),
+                .product(name: "Bytes", package: "swift-bytes")
             ]
         ),
         .testTarget(
             name: "WebSocketTests",
             dependencies: [
                 "WebSocket",
-                .product(name: "HTTP", package: "swift-http")
+                .product(name: "HTTP", package: "swift-http"),
+                .product(name: "Deflate", package: "swift-deflate"),
+                .product(name: "Bytes", package: "swift-bytes")
             ]
         )
     ]
