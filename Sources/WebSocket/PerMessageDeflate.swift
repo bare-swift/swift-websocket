@@ -251,15 +251,18 @@ struct DeflateState: Sendable {
         let (sendBits, _) = role == .server
             ? (parameters.serverMaxWindowBits, parameters.clientMaxWindowBits)
             : (parameters.clientMaxWindowBits, parameters.serverMaxWindowBits)
-        encoder = Deflate.Streaming.Encoder(level: parameters.level, windowBits: sendBits)
+        // With context takeover, matches may reach into earlier messages (swift-deflate 0.8,
+        // RFC-0053). Without it, each message is compressed on its own.
+        encoder = Deflate.Streaming.Encoder(
+            level: parameters.level, windowBits: sendBits, matchAcrossChunks: !parameters.compressReset)
         // The decoder keeps a 32 KiB window whatever the peer's window bits: a peer that
         // uses less only ever refers back less far.
         decoder = Deflate.Streaming.Decoder(maxOutput: maxMessageSize ?? Int.max)
     }
 
     /// Compresses one message's payload. The crate's `DeflateEncoder::encode`, which strips
-    /// the sync flush trailer (RFC 7692 § 7.2.1). The encoder never refers back into earlier
-    /// messages, so `compressReset` needs no action: no context takeover is always allowed.
+    /// the sync flush trailer (RFC 7692 § 7.2.1). One `update` per message, so without context
+    /// takeover no match crosses into an earlier message.
     mutating func compress(_ payload: [UInt8]) -> [UInt8] {
         encoder.update(Bytes(payload))
         var output = Array(encoder.syncFlush().storage)

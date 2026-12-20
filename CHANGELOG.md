@@ -2,6 +2,18 @@
 
 All notable changes to this package are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- When context takeover is agreed, compressed messages may refer back into earlier messages, using swift-deflate 0.8's `matchAcrossChunks` (RFC-0053 D5). A repeated message now costs a few bytes instead of its full compressed size. Without takeover, each message is still compressed on its own.
+- Depends on swift-deflate 0.8. Its streaming encoder allocates its tables once, not per message.
+- In-memory benchmark, 1 KiB binary messages compared with 0.2.0:
+  - With takeover: 5.7k → 80k messages/s.
+  - Without takeover: 5.5k → 20k messages/s.
+  - Uncompressed: unchanged at about 1M messages/s.
+- One added test (99 in total).
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

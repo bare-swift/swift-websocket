@@ -213,6 +213,31 @@ private func clientFrames(_ frames: Frame...) -> [UInt8] {
         }
     }
 
+    @Test func contextTakeoverShrinksRepeats() throws {
+        // swift-deflate 0.8 (RFC-0053): with takeover, a repeat refers back into the last
+        // message. Without it, every message is compressed on its own.
+        let text = String(repeating: "{\"event\":\"tick\",\"id\":7,\"ok\":true} ", count: 30)
+        for takeover in [true, false] {
+            var pair = try DeflatePair(client: DeflateConfig(
+                requestServerNoContextTakeover: !takeover, requestClientNoContextTakeover: !takeover))
+            #expect(pair.client.negotiatedDeflate?.compressReset == !takeover)
+            var sizes: [Int] = []
+            for _ in 0..<3 {
+                try pair.client.send(.text(text))
+                var wire: [UInt8] = []
+                pair.client.write(into: &wire)
+                sizes.append(wire.count)
+                pair.server.feed(wire)
+                #expect(try pair.server.read() == .text(text))
+            }
+            if takeover {
+                #expect(sizes[1] < sizes[0] / 2 && sizes[2] < sizes[0] / 2, "\(sizes)")
+            } else {
+                #expect(Set(sizes).count == 1, "\(sizes)")
+            }
+        }
+    }
+
     @Test func emptyMessageIsSentUncompressed() throws {
         var pair = try DeflatePair()
         try pair.client.send(.text(""))
